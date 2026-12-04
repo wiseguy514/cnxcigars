@@ -24,6 +24,21 @@ export async function onRequestPost({ request, env }) {
   }
 
   const enquiryType = TYPE_LABELS[type] || "General Enquiry";
+
+  // Sender details, so the team can judge and block spam sources.
+  const cf = request.cf || {};
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const sender = {
+    ip,
+    country: cf.country || "-",
+    city: [cf.city, cf.region].filter(Boolean).join(", ") || "-",
+    network: cf.asOrganization ? `${cf.asOrganization} (AS${cf.asn})` : "-",
+    userAgent: request.headers.get("User-Agent") || "-",
+    language: request.headers.get("Accept-Language") || "-",
+    page: request.headers.get("Referer") || "-",
+    time: new Date().toISOString(),
+  };
+  console.log("contact-form", JSON.stringify({ ...sender, email }));
   const html = `
     <h2>New enquiry from cnxcigars.com</h2>
     <p><strong>Name:</strong> ${escapeHtml(name)}</p>
@@ -31,6 +46,18 @@ export async function onRequestPost({ request, env }) {
     <p><strong>Email:</strong> ${escapeHtml(email)}</p>
     <p><strong>Enquiry Type:</strong> ${escapeHtml(enquiryType)}</p>
     <p><strong>Message:</strong><br>${escapeHtml(message || "-").replace(/\n/g, "<br>")}</p>
+    <hr>
+    <p style="color:#666;font-size:12px">
+      <strong>Sender details (for spam checks)</strong><br>
+      IP: ${escapeHtml(sender.ip)}
+        (<a href="https://www.abuseipdb.com/check/${encodeURIComponent(sender.ip)}">check reputation</a>)<br>
+      Location: ${escapeHtml(sender.city)}, ${escapeHtml(sender.country)}<br>
+      Network: ${escapeHtml(sender.network)}<br>
+      Browser: ${escapeHtml(sender.userAgent)}<br>
+      Language: ${escapeHtml(sender.language)}<br>
+      Sent from: ${escapeHtml(sender.page)}<br>
+      Time (UTC): ${escapeHtml(sender.time)}
+    </p>
   `;
 
   const resendRes = await fetch("https://api.resend.com/emails", {
