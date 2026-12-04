@@ -4,9 +4,16 @@
 (function () {
   var start = Date.now();
   var widgetId = null;
+  var actions = 0;
+
+  // Count real interaction: key presses, mouse, touch. Scripted bots make none.
+  ['keydown', 'pointerdown', 'mousemove', 'touchstart', 'focusin'].forEach(function (ev) {
+    document.addEventListener(ev, function () { actions++; }, { passive: true, capture: true });
+  });
 
   window.cnxGuard = {
     elapsed: function () { return Date.now() - start; },
+    actions: function () { return actions; },
     token: function () {
       return (window.turnstile && widgetId !== null) ? (window.turnstile.getResponse(widgetId) || '') : '';
     }

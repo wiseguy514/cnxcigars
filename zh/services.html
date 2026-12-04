@@ -560,6 +560,8 @@ footer{background:var(--ink-2);border-top:1px solid var(--border);padding:clamp(
           <div style="position:absolute;left:-9999px" aria-hidden="true">
             <label for="f-hp">请留空此字段</label>
             <input type="text" id="f-hp" name="hp" tabindex="-1" autocomplete="off">
+            <label for="f-website">Website</label>
+            <input type="text" id="f-website" name="website" tabindex="-1" autocomplete="off">
           </div>
           <div class="form-group">
             <label for="f-name">姓名</label>
@@ -791,7 +793,9 @@ document.getElementById('contact-form').addEventListener('submit',async function
     message:form.querySelector('#f-message').value,
     hp:form.querySelector('#f-hp').value,
     t:window.cnxGuard?cnxGuard.elapsed():0,
-    ts:window.cnxGuard?cnxGuard.token():''
+    ts:window.cnxGuard?cnxGuard.token():'',
+    website:form.querySelector('#f-website').value,
+    ia:window.cnxGuard?cnxGuard.actions():0
   };
   try{
     const res=await fetch('/api/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
@@ -826,7 +830,7 @@ document.querySelectorAll('.faq-q').forEach(btn=>{btn.addEventListener('click',(
   setInterval(updateTheme,300);
 })();
 </script>
-<script src="/scripts/contact-guard.js?v=1" defer></script>
+<script src="/scripts/contact-guard.js?v=2" defer></script>
 <script src="/scripts/chaty-widget.js?v=5" defer></script>
 <script>(function(){var wa=atob('aHR0cHM6Ly93YS5tZS82NjYyMjc2OTkzNw==');var ln=atob('aHR0cHM6Ly9saW5lLm1lL3RpL3AvQm9kYXpleQ==');var email=atob('bWFpbHRvOmluZm9AY254Y2lnYXJzLmNvbQ==');function setLink(id,url,blank){var el=document.getElementById(id);if(!el)return;el.href=url;if(blank){el.target='_blank';el.rel='noopener noreferrer';}}function setPopup(id,url){var el=document.getElementById(id);if(!el)return;el.addEventListener('click',function(e){e.preventDefault();window.open(url,'_blank','noopener,noreferrer');});}setPopup('ft-wa',wa);setPopup('ft-line',ln);setLink('ft-fb','https://www.facebook.com/cigarschiangmai',true);setLink('ft-msg','https://m.me/cigarschiangmai',true);setLink('ft-email',email,false);})();</script><script src="/scripts/lang-switch.js" defer></script>
 </body>

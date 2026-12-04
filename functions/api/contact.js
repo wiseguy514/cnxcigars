@@ -23,7 +23,7 @@ export async function onRequestPost({ request, env }) {
     return jsonResponse({ ok: false, error: "Invalid request body" }, 400);
   }
 
-  const { name, entity, email, type, message, hp, t, ts } = data || {};
+  const { name, entity, email, type, message, hp, t, ts, website, ia } = data || {};
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
 
   // Blocked IPs (comma separated in the BLOCKED_IPS setting): drop quietly.
@@ -60,6 +60,16 @@ export async function onRequestPost({ request, env }) {
     const human = await verifyTurnstile(ts, ip, env.TURNSTILE_SECRET);
     if (!human) reasons.push("Failed the Cloudflare Turnstile human check");
   }
+
+  // Second honeypot. Marked, not dropped, in case a browser autofills it.
+  if (website) reasons.push("Filled in the hidden 'website' trap field");
+
+  // No key press, mouse or touch on the page at all.
+  if (Number(ia) === 0) reasons.push("No typing, mouse or touch on the page");
+
+  // Email domain must be able to receive mail.
+  const domain = String(email).split("@").pop().toLowerCase();
+  if (!(await domainReceivesMail(domain))) reasons.push(`Email domain ${domain} cannot receive mail`);
 
   const text = `${name} ${entity || ""} ${message || ""}`;
   const links = (text.match(/https?:\/\/|www\./gi) || []).length;
@@ -151,6 +161,22 @@ async function overRateLimit(ip) {
     return false;
   } catch {
     return false; // never block real customers because the counter failed
+  }
+}
+
+// DNS lookup over HTTPS: MX record, or an A record as the mail fallback.
+async function domainReceivesMail(domain) {
+  const ask = async (rr) => {
+    const res = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=${rr}`, {
+      headers: { Accept: "application/dns-json" },
+    });
+    const out = await res.json();
+    return out.Status === 0 && Array.isArray(out.Answer) && out.Answer.length > 0;
+  };
+  try {
+    return (await ask("MX")) || (await ask("A"));
+  } catch {
+    return true; // DNS lookup failed: do not punish the sender
   }
 }
 
