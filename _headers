@@ -31,3 +31,7 @@
 # HTML: revalidate so content updates ship fast
 /*.html
   Cache-Control: public, max-age=0, must-revalidate
+
+# Keep the pages.dev copy out of search results (cnxcigars.com is the real address)
+https://cnxcigars.pages.dev/*
+  X-Robots-Tag: noindex
