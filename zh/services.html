@@ -789,7 +789,9 @@ document.getElementById('contact-form').addEventListener('submit',async function
     email:form.querySelector('#f-email').value,
     type:form.querySelector('#f-type').value,
     message:form.querySelector('#f-message').value,
-    hp:form.querySelector('#f-hp').value
+    hp:form.querySelector('#f-hp').value,
+    t:window.cnxGuard?cnxGuard.elapsed():0,
+    ts:window.cnxGuard?cnxGuard.token():''
   };
   try{
     const res=await fetch('/api/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
@@ -824,6 +826,7 @@ document.querySelectorAll('.faq-q').forEach(btn=>{btn.addEventListener('click',(
   setInterval(updateTheme,300);
 })();
 </script>
+<script src="/scripts/contact-guard.js?v=1" defer></script>
 <script src="/scripts/chaty-widget.js?v=5" defer></script>
 <script>(function(){var wa=atob('aHR0cHM6Ly93YS5tZS82NjYyMjc2OTkzNw==');var ln=atob('aHR0cHM6Ly9saW5lLm1lL3RpL3AvQm9kYXpleQ==');var email=atob('bWFpbHRvOmluZm9AY254Y2lnYXJzLmNvbQ==');function setLink(id,url,blank){var el=document.getElementById(id);if(!el)return;el.href=url;if(blank){el.target='_blank';el.rel='noopener noreferrer';}}function setPopup(id,url){var el=document.getElementById(id);if(!el)return;el.addEventListener('click',function(e){e.preventDefault();window.open(url,'_blank','noopener,noreferrer');});}setPopup('ft-wa',wa);setPopup('ft-line',ln);setLink('ft-fb','https://www.facebook.com/cigarschiangmai',true);setLink('ft-msg','https://m.me/cigarschiangmai',true);setLink('ft-email',email,false);})();</script><script src="/scripts/lang-switch.js" defer></script>
 </body>

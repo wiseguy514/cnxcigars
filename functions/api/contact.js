@@ -4,6 +4,17 @@ const TYPE_LABELS = {
   other: "General Enquiry",
 };
 
+// Spam controls
+const RATE_LIMIT = 3;            // enquiries allowed per IP...
+const RATE_WINDOW = 60 * 60;     // ...per hour (seconds)
+const MIN_FILL_MS = 3000;        // faster than this is a bot
+const SPAM_WORDS = /\b(seo|backlinks?|crypto|bitcoin|casino|viagra|loan offer|guest post|rank(ing)? (your|on) google|web ?design services|whatsapp me)\b/i;
+
+// GET /api/contact gives the page the public Turnstile site key.
+export async function onRequestGet({ env }) {
+  return jsonResponse({ siteKey: env.TURNSTILE_SITE_KEY || "" });
+}
+
 export async function onRequestPost({ request, env }) {
   let data;
   try {
@@ -12,22 +23,55 @@ export async function onRequestPost({ request, env }) {
     return jsonResponse({ ok: false, error: "Invalid request body" }, 400);
   }
 
-  const { name, entity, email, type, message, hp } = data || {};
+  const { name, entity, email, type, message, hp, t, ts } = data || {};
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+
+  // Blocked IPs (comma separated in the BLOCKED_IPS setting): drop quietly.
+  const blocked = (env.BLOCKED_IPS || "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (blocked.includes(ip)) {
+    console.log("contact-form blocked-ip", ip);
+    return jsonResponse({ ok: true });
+  }
 
   // Honeypot: bots fill every field, humans never see this one.
   if (hp) {
+    console.log("contact-form honeypot", ip);
     return jsonResponse({ ok: true });
+  }
+
+  // Rate limit: 3 per IP per hour. Further attempts are blocked, no email sent.
+  if (await overRateLimit(ip)) {
+    console.log("contact-form rate-limited", ip);
+    return jsonResponse({ ok: false, error: "Too many enquiries from your connection. Please try again later, or contact us on WhatsApp or LINE." }, 429);
   }
 
   if (!name || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return jsonResponse({ ok: false, error: "Please provide a valid name and email." }, 400);
   }
 
+  // Checks that mark an enquiry as possible spam. It is still delivered,
+  // so a real customer is never lost.
+  const reasons = [];
+  const elapsed = Number(t);
+  if (!elapsed) reasons.push("No page timer (sent without loading the form)");
+  else if (elapsed < MIN_FILL_MS) reasons.push(`Filled in ${(elapsed / 1000).toFixed(1)}s (too fast for a person)`);
+
+  if (env.TURNSTILE_SECRET) {
+    const human = await verifyTurnstile(ts, ip, env.TURNSTILE_SECRET);
+    if (!human) reasons.push("Failed the Cloudflare Turnstile human check");
+  }
+
+  const text = `${name} ${entity || ""} ${message || ""}`;
+  const links = (text.match(/https?:\/\/|www\./gi) || []).length;
+  if (links >= 2) reasons.push(`${links} links in the message`);
+  if (/[Ѐ-ӿ]/.test(text)) reasons.push("Cyrillic text");
+  if (SPAM_WORDS.test(text)) reasons.push("Common spam words");
+  if (/https?:\/\/|www\./i.test(name)) reasons.push("Link in the name field");
+
   const enquiryType = TYPE_LABELS[type] || "General Enquiry";
 
   // Sender details, so the team can judge and block spam sources.
   const cf = request.cf || {};
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
   const sender = {
     ip,
     country: cf.country || "-",
@@ -38,8 +82,16 @@ export async function onRequestPost({ request, env }) {
     page: request.headers.get("Referer") || "-",
     time: new Date().toISOString(),
   };
-  console.log("contact-form", JSON.stringify({ ...sender, email }));
+  console.log("contact-form", JSON.stringify({ ...sender, email, reasons }));
+
+  const spamBlock = reasons.length
+    ? `<p style="background:#fdecea;border:1px solid #e0b4b4;padding:10px;color:#8a1f11">
+        <strong>Possible spam.</strong> Reasons:<br>${reasons.map(escapeHtml).join("<br>")}
+      </p>`
+    : "";
+
   const html = `
+    ${spamBlock}
     <h2>New enquiry from cnxcigars.com</h2>
     <p><strong>Name:</strong> ${escapeHtml(name)}</p>
     <p><strong>Company / Property:</strong> ${escapeHtml(entity || "-")}</p>
@@ -60,6 +112,8 @@ export async function onRequestPost({ request, env }) {
     </p>
   `;
 
+  const subject = `${reasons.length ? "[Possible spam] " : ""}New Enquiry: ${enquiryType} - ${name}`;
+
   const resendRes = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -70,7 +124,7 @@ export async function onRequestPost({ request, env }) {
       from: "CNX Cigars Website <enquiries@cnxcigars.com>",
       to: ["info@cnxcigars.com"],
       reply_to: email,
-      subject: `New Enquiry: ${enquiryType} - ${name}`,
+      subject,
       html,
     }),
   });
@@ -80,6 +134,39 @@ export async function onRequestPost({ request, env }) {
   }
 
   return jsonResponse({ ok: true });
+}
+
+// Counts enquiries per IP in Cloudflare's edge cache for one hour.
+// The cache is per data centre, which is fine: one sender stays on one.
+async function overRateLimit(ip) {
+  try {
+    const cache = caches.default;
+    const key = new Request(`https://rate-limit.cnxcigars.internal/contact/${encodeURIComponent(ip)}`);
+    const hit = await cache.match(key);
+    const count = hit ? Number(await hit.text()) || 0 : 0;
+    if (count >= RATE_LIMIT) return true;
+    await cache.put(key, new Response(String(count + 1), {
+      headers: { "Cache-Control": `max-age=${RATE_WINDOW}` },
+    }));
+    return false;
+  } catch {
+    return false; // never block real customers because the counter failed
+  }
+}
+
+async function verifyTurnstile(token, ip, secret) {
+  if (!token) return false;
+  try {
+    const body = new FormData();
+    body.append("secret", secret);
+    body.append("response", token);
+    body.append("remoteip", ip);
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body });
+    const out = await res.json();
+    return out.success === true;
+  } catch {
+    return true; // Turnstile outage: do not punish the sender
+  }
 }
 
 function jsonResponse(body, status = 200) {
