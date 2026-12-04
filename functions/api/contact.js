@@ -57,8 +57,8 @@ export async function onRequestPost({ request, env }) {
   else if (elapsed < MIN_FILL_MS) reasons.push(`Filled in ${(elapsed / 1000).toFixed(1)}s (too fast for a person)`);
 
   if (env.TURNSTILE_SECRET) {
-    const human = await verifyTurnstile(ts, ip, env.TURNSTILE_SECRET);
-    if (!human) reasons.push("Failed the Cloudflare Turnstile human check");
+    const why = await verifyTurnstile(ts, ip, env.TURNSTILE_SECRET);
+    if (why) reasons.push(`Cloudflare Turnstile: ${why}`);
   }
 
   // Second honeypot. Marked, not dropped, in case a browser autofills it.
@@ -180,18 +180,19 @@ async function domainReceivesMail(domain) {
   }
 }
 
+// Returns "" when the visitor passed, otherwise a plain reason for the email.
 async function verifyTurnstile(token, ip, secret) {
-  if (!token) return false;
+  if (!token) return "no pass from the browser (the check did not run or did not finish; often a VPN, ad-blocker or very fast submit)";
   try {
     const body = new FormData();
     body.append("secret", secret);
     body.append("response", token);
-    body.append("remoteip", ip);
     const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body });
     const out = await res.json();
-    return out.success === true;
+    if (out.success === true) return "";
+    return `rejected by Cloudflare (${(out["error-codes"] || []).join(", ") || "no code"})`;
   } catch {
-    return true; // Turnstile outage: do not punish the sender
+    return ""; // Turnstile outage: do not punish the sender
   }
 }
 
